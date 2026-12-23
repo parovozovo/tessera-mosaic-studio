@@ -2,7 +2,40 @@ export type Locale = 'en' | 'uk';
 
 export type CurrencyCode = 'EUR' | 'USD' | 'UAH';
 
-export type MaterialType = 'glass' | 'smalti' | 'ceramic' | 'stone';
+export type MaterialType = 'glass' | 'stained_glass' | 'smalti' | 'ceramic' | 'stone';
+
+export type EngineMode = 'tessacut' | 'classic_grid';
+
+export type StockShapeType =
+  | 'square_tile'
+  | 'rect_strip'
+  | 'sheet_glass'
+  | 'large_ceramic'
+  | 'penny_round';
+
+export type CutSkillLevel = 'beginner' | 'craft' | 'pro';
+
+export type SubjectFlowStyle = 'contour_andamento' | 'stained_shards';
+
+export type BackgroundStyle =
+  | 'echo_waves'
+  | 'directional_flow'
+  | 'calm_grid'
+  | 'calm_brick'
+  | 'gaudi_shards'
+  | 'cutout_none';
+
+export type CutType =
+  | 'whole'
+  | 'half_rect'
+  | 'half_diag'
+  | 'corner_nip'
+  | 'trapezoid'
+  | 'wedge'
+  | 'strip_cut'
+  | 'free_shard'
+  | 'round_whole'
+  | 'round_half';
 
 export type TechniqueType =
   | 'tessellatum'
@@ -24,7 +57,28 @@ export type EditorTool =
   | 'quarter_toggle'
   | 'bucket'
   | 'eyedropper'
-  | 'restore';
+  | 'restore'
+  | 'mask_toggle'
+  | 'flow_stroke';
+
+export interface FlowStroke {
+  id: string;
+  /** Normalized 0..1 coordinates in the cropped canvas */
+  points: [number, number][];
+}
+
+export interface CutRecipe {
+  cutType: CutType;
+  cutsRequired: number;
+  /** How much of 1 stock unit this piece consumes after pair-packing (e.g. 0.5 for half, 1.0 for whole) */
+  stockEquivalent: number;
+  widthMm: number;
+  heightMm: number;
+  minAngleDeg: number;
+  stockShape: StockShapeType;
+  /** Normalized 0..1 dashed cut lines drawn over a unit stock square/strip in the Nip Inspector */
+  cutLinesNorm?: [[number, number], [number, number]][];
+}
 
 export interface PaletteColor {
   id: string;
@@ -62,7 +116,17 @@ export interface BudgetSettings {
 }
 
 export interface MosaicSettings {
+  engineMode: EngineMode;
   material: MaterialType;
+  stockShape: StockShapeType;
+  cutSkill: CutSkillLevel;
+  subjectFlow: SubjectFlowStyle;
+  backgroundStyle: BackgroundStyle;
+  posterZones: number; // 5..14 clean graphic zones in TESSACUT posterizer
+  maskSensitivity: number; // 10..60 LAB threshold for auto subject/background split
+  flowDirectionDeg: number; // 0..180 base direction for directional_flow background
+  invertMask: boolean;
+  // Classic grid & shared physical parameters
   technique: TechniqueType;
   panelWidthCm: number; // target physical width in cm
   tileSizeMm: number; // 8..50 mm
@@ -91,10 +155,14 @@ export interface MosaicCell {
   isQuarter?: boolean;
   quarterColorIds?: [string, string, string, string]; // [TL, TR, BL, BR]
   angleRad?: number;
-  // Optional freeform coordinates (in grid cell units 0..cols, 0..rows) for Vermiculatum chains & Palladianum Voronoi shards
+  // Freeform coordinates (in grid cell units 0..cols, 0..rows) for TESSACUT pieces, Vermiculatum chains & Palladianum shards
   centerGrid?: [number, number];
   sizeScale?: [number, number]; // [widthScale, heightScale] relative to tilePx
-  polygonGrid?: [number, number][]; // Clipped shard polygon in grid cell units
+  polygonGrid?: [number, number][]; // Clipped shard/trapezoid polygon in grid cell units
+  zone?: 'subject' | 'background';
+  pieceNumber?: number;
+  cutRecipe?: CutRecipe;
+  isCircle?: boolean;
   autoColorId: string;
   autoIsSplit: boolean;
   autoSplitDir?: 'tl-br' | 'bl-tr';
@@ -102,6 +170,15 @@ export interface MosaicCell {
   autoIsQuarter?: boolean;
   autoQuarterColorIds?: [string, string, string, string];
   isManual?: boolean;
+}
+
+export interface CutBreakdown {
+  whole: number;
+  singleCut: number;
+  multiCut: number;
+  totalPieces: number;
+  stockUnitsNeeded: number;
+  byCutType: Partial<Record<CutType, number>>;
 }
 
 export interface ColorUsageItem {
@@ -116,6 +193,7 @@ export interface ColorUsageItem {
   weightGrams: number;
   percentage: number;
   completed?: boolean;
+  cutBreakdown?: CutBreakdown;
 }
 
 export interface ViewingAnalysis {
@@ -140,10 +218,20 @@ export interface ViewingAnalysis {
 }
 
 export interface MosaicResult {
+  engineMode: EngineMode;
   cols: number;
   rows: number;
   cells: MosaicCell[];
   activePalette: PaletteColor[];
   bom: ColorUsageItem[];
   analysis: ViewingAnalysis;
+  totalCutsCount?: number;
+  subjectPiecesCount?: number;
+  backgroundPiecesCount?: number;
+  /** Compact subject/background mask (1 = subject, 0 = background) for overlay & region click-toggle */
+  posterMask?: Uint8Array;
+  posterRegionIds?: Int32Array;
+  posterW?: number;
+  posterH?: number;
 }
+

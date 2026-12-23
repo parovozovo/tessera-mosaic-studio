@@ -1,5 +1,6 @@
 import {
   BudgetSettings,
+  FlowStroke,
   ImageAdjustments,
   Locale,
   MosaicCell,
@@ -7,14 +8,14 @@ import {
   PaletteColor,
 } from './types';
 
-const DRAFT_META_KEY = 'tessera_studio_draft_v2';
-const LOCALE_KEY = 'tessera_studio_locale';
-const IDB_NAME = 'tessera_studio_db';
+const DRAFT_META_KEY = 'tessacut_studio_draft_v3';
+const LOCALE_KEY = 'tessacut_studio_locale';
+const IDB_NAME = 'tessacut_studio_db';
 const IDB_STORE = 'images';
 const IDB_IMG_KEY = 'custom_uploaded_image';
 
 export interface PersistedDraftMeta {
-  version: 2;
+  version: 3;
   savedAt: number;
   locale: Locale;
   activeSampleId: string;
@@ -28,6 +29,8 @@ export interface PersistedDraftMeta {
   customColorsByScope: Record<string, PaletteColor[]>;
   overrides: [string, Partial<MosaicCell>][];
   completedColors: string[];
+  flowStrokes?: FlowStroke[];
+  maskTogglePoints?: { xNorm: number; yNorm: number; forceSubject: boolean }[];
 }
 
 function openImageDb(): Promise<IDBDatabase> {
@@ -111,7 +114,7 @@ export async function saveStudioDraft(
     const isCustomDataUrl = imageSrc.startsWith('data:');
     const payload: PersistedDraftMeta = {
       ...meta,
-      version: 2,
+      version: 3,
       savedAt: Date.now(),
       hasCustomImage: isCustomDataUrl,
       sampleSrc: isCustomDataUrl ? undefined : imageSrc,
@@ -135,7 +138,7 @@ export async function loadStudioDraft(): Promise<{
     const raw = localStorage.getItem(DRAFT_META_KEY);
     if (!raw) return null;
     const meta = JSON.parse(raw) as PersistedDraftMeta;
-    if (!meta || meta.version !== 2) return null;
+    if (!meta || meta.version !== 3) return null;
 
     let imageSrc: string | null = meta.sampleSrc ?? null;
     if (meta.hasCustomImage) {

@@ -5,13 +5,21 @@ import {
   Eye,
   FlipHorizontal2,
   Grid3X3,
+  Layers,
   Palette,
   Plus,
   RotateCcw,
   Ruler,
+  Scissors,
   SlidersHorizontal,
   Sparkles,
+  Wand2,
 } from 'lucide-react';
+import {
+  MATERIAL_PHYSICS,
+  STOCK_FORMATS,
+  getEffectiveMaxCuts,
+} from '@/lib/cutPhysics';
 import { getCopy } from '@/lib/i18n';
 import {
   getColorName,
@@ -19,12 +27,17 @@ import {
   GROUT_PRESETS,
 } from '@/lib/palettes';
 import {
+  BackgroundStyle,
+  CutSkillLevel,
   DitherMode,
+  EditorTool,
   ImageAdjustments,
   Locale,
   MaterialType,
   MosaicSettings,
   PaletteColor,
+  StockShapeType,
+  SubjectFlowStyle,
   ViewingAnalysis,
 } from '@/lib/types';
 
@@ -48,6 +61,12 @@ interface LeftConfigSidebarProps {
   analysis: ViewingAnalysis | null;
   onOpenDistanceSimulator: () => void;
   onRunAiStylizePreset: () => Promise<string>;
+  activeTool: EditorTool;
+  onSelectTool: (tool: EditorTool) => void;
+  flowStrokesCount: number;
+  onClearFlowStrokes: () => void;
+  maskToggleCount: number;
+  onResetMaskToggles: () => void;
 }
 
 export default function LeftConfigSidebar({
@@ -68,15 +87,24 @@ export default function LeftConfigSidebar({
   analysis,
   onOpenDistanceSimulator,
   onRunAiStylizePreset,
+  activeTool,
+  onSelectTool,
+  flowStrokesCount,
+  onClearFlowStrokes,
+  maskToggleCount,
+  onResetMaskToggles,
 }: LeftConfigSidebarProps) {
-  const [tab, setTab] = useState<ConfigTab>('scale');
+  const [tab, setTab] = useState<ConfigTab>('material');
   const [customHex, setCustomHex] = useState('#D96B27');
   const [customName, setCustomName] = useState('');
   const [aiStatusMsg, setAiStatusMsg] = useState<string | null>(null);
   const [activeAspectLabel, setActiveAspectLabel] = useState<string>('orig');
 
+  const isUk = locale === 'uk';
   const t = getCopy(locale).left;
   const matMeta = getMaterialMeta(settings.material, locale);
+  const physics = MATERIAL_PHYSICS[settings.material];
+  const effectiveMaxCuts = getEffectiveMaxCuts(settings.material, settings.cutSkill);
 
   const handleAiPresetClick = async () => {
     const msg = await onRunAiStylizePreset();
@@ -385,33 +413,374 @@ export default function LeftConfigSidebar({
 
         {tab === 'material' && (
           <>
+            {/* Engine Mode Switcher: TESSACUT Cut-by-Numbers vs Classic Pixel Grid */}
+            <div className="control-section">
+              <div className="section-label">
+                <span>{isUk ? 'Режим студії' : 'Studio Engine'}</span>
+                <span className="mono-val">
+                  {settings.engineMode === 'tessacut' ? 'TESSACUT v2' : 'Grid'}
+                </span>
+              </div>
+              <div className="engine-mode-switch">
+                <button
+                  id="btn-engine-tessacut"
+                  type="button"
+                  className={`engine-mode-btn ${settings.engineMode === 'tessacut' ? 'active' : ''}`}
+                  onClick={() => onUpdateSettings({ engineMode: 'tessacut' })}
+                >
+                  <Scissors size={13} />
+                  <span>{isUk ? 'TESSACUT Крій' : 'TESSACUT Cut-Flow'}</span>
+                </button>
+                <button
+                  id="btn-engine-classic"
+                  type="button"
+                  className={`engine-mode-btn ${settings.engineMode === 'classic_grid' ? 'active' : ''}`}
+                  onClick={() => onUpdateSettings({ engineMode: 'classic_grid' })}
+                >
+                  <Grid3X3 size={13} />
+                  <span>{isUk ? 'Класична сітка' : 'Classic Grid'}</span>
+                </button>
+              </div>
+            </div>
+
+            {settings.engineMode === 'tessacut' && (
+              <>
+                {/* 1. Posterizer & Subject / Background Mask */}
+                <div className="control-section">
+                  <div className="section-label">
+                    <span>{isUk ? '1. Постеризація та Маска' : '1. Poster & Subject Mask'}</span>
+                    <span className="mono-val">{settings.posterZones} {isUk ? 'зон' : 'zones'}</span>
+                  </div>
+
+                  <div className="field-row">
+                    <div className="field-header">
+                      <label htmlFor="slider-poster-zones">
+                        {isUk ? 'Кольорові зони (анти-шум)' : 'Clean Color Zones'}
+                      </label>
+                      <span className="mono-val">{settings.posterZones}</span>
+                    </div>
+                    <input
+                      id="slider-poster-zones"
+                      type="range"
+                      min={5}
+                      max={14}
+                      step={1}
+                      value={settings.posterZones}
+                      onChange={(e) =>
+                        onUpdateSettings({ posterZones: Number(e.target.value) })
+                      }
+                    />
+                  </div>
+
+                  <div className="field-row" style={{ marginTop: 8 }}>
+                    <div className="field-header">
+                      <label htmlFor="slider-mask-sens">
+                        {isUk ? 'Чутливість авто-фону' : 'Auto-Background Split'}
+                      </label>
+                      <span className="mono-val">{settings.maskSensitivity}</span>
+                    </div>
+                    <input
+                      id="slider-mask-sens"
+                      type="range"
+                      min={10}
+                      max={60}
+                      step={2}
+                      value={settings.maskSensitivity}
+                      onChange={(e) =>
+                        onUpdateSettings({ maskSensitivity: Number(e.target.value) })
+                      }
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 8 }}>
+                    <button
+                      id="btn-tool-mask-sidebar"
+                      type="button"
+                      className={`pill-btn ${activeTool === 'mask_toggle' ? 'active' : ''}`}
+                      onClick={() =>
+                        onSelectTool(activeTool === 'mask_toggle' ? 'inspect' : 'mask_toggle')
+                      }
+                    >
+                      <Layers size={11} />{' '}
+                      {isUk ? 'Маска (клік по зоні)' : 'Edit Mask (Click Zone)'}
+                    </button>
+                    <button
+                      id="btn-invert-mask"
+                      type="button"
+                      className={`pill-btn ${settings.invertMask ? 'active' : ''}`}
+                      onClick={() =>
+                        onUpdateSettings({ invertMask: !settings.invertMask })
+                      }
+                    >
+                      {isUk ? 'Інвертувати' : 'Invert'}
+                    </button>
+                    {maskToggleCount > 0 && (
+                      <button
+                        type="button"
+                        className="pill-btn"
+                        onClick={onResetMaskToggles}
+                      >
+                        <RotateCcw size={10} /> {isUk ? 'Скинути' : 'Reset'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* 2. Stock Shape & Cut Complexity */}
+                <div className="control-section">
+                  <div className="section-label">
+                    <span>{isUk ? '2. Форма заготовки та Різи' : '2. Stock Shape & Cuts'}</span>
+                    <span className="mono-val">≤{effectiveMaxCuts} {isUk ? 'різ.' : 'nips'}</span>
+                  </div>
+
+                  <div className="option-stack">
+                    {(
+                      [
+                        'square_tile',
+                        'rect_strip',
+                        'sheet_glass',
+                        'large_ceramic',
+                        'penny_round',
+                      ] as StockShapeType[]
+                    ).map((shapeId) => {
+                      const st = STOCK_FORMATS[shapeId];
+                      return (
+                        <button
+                          key={shapeId}
+                          id={`btn-stock-${shapeId}`}
+                          type="button"
+                          className={`option-card ${settings.stockShape === shapeId ? 'active' : ''}`}
+                          onClick={() => onUpdateSettings({ stockShape: shapeId })}
+                        >
+                          <div className="option-card-title">
+                            <span>{isUk ? st.titleUk : st.titleEn}</span>
+                          </div>
+                          <span className="option-card-desc">
+                            {isUk ? st.subtitleUk : st.subtitleEn}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="field-row" style={{ marginTop: 10 }}>
+                    <div className="field-header">
+                      <span>{isUk ? 'Складність кусачок' : 'Nipping Complexity'}</span>
+                      <span className="mono-val">
+                        {isUk ? `Мін. ${physics.minWidthMm} мм / ≥${physics.minAngleDeg}°` : `Min ${physics.minWidthMm}mm / ≥${physics.minAngleDeg}°`}
+                      </span>
+                    </div>
+                    <div className="preset-pills">
+                      {(
+                        [
+                          { id: 'beginner', en: 'Easy (0–1 nip)', uk: 'Легко (0–1)' },
+                          { id: 'craft', en: 'Craft (2–3)', uk: 'Майстер (2–3)' },
+                          { id: 'pro', en: 'Pro (4+)', uk: 'Профі (4+)' },
+                        ] as { id: CutSkillLevel; en: string; uk: string }[]
+                      ).map((sk) => (
+                        <button
+                          key={sk.id}
+                          id={`btn-skill-${sk.id}`}
+                          type="button"
+                          className={`pill-btn ${settings.cutSkill === sk.id ? 'active' : ''}`}
+                          onClick={() => onUpdateSettings({ cutSkill: sk.id })}
+                        >
+                          {isUk ? sk.uk : sk.en}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="hint-box" style={{ marginTop: 6 }}>
+                      {isUk ? physics.noteUk : physics.noteEn}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. Dual-Layer Flow: Subject & Background */}
+                <div className="control-section">
+                  <div className="section-label">
+                    <span>{isUk ? '3. Потік Об’єкта та Фону' : '3. Subject & Background Flow'}</span>
+                  </div>
+
+                  <div className="field-row">
+                    <div className="field-header">
+                      <span>{isUk ? 'Укладка Об’єкта' : 'Subject Style'}</span>
+                    </div>
+                    <div className="preset-pills">
+                      {(
+                        [
+                          { id: 'contour_andamento', en: 'Contour Andamento', uk: 'Контурний потік' },
+                          { id: 'stained_shards', en: 'Stained Shards', uk: 'Вітражні уламки' },
+                        ] as { id: SubjectFlowStyle; en: string; uk: string }[]
+                      ).map((sf) => (
+                        <button
+                          key={sf.id}
+                          id={`btn-subject-${sf.id}`}
+                          type="button"
+                          className={`pill-btn ${settings.subjectFlow === sf.id ? 'active' : ''}`}
+                          onClick={() => onUpdateSettings({ subjectFlow: sf.id })}
+                        >
+                          {isUk ? sf.uk : sf.en}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="field-row" style={{ marginTop: 10 }}>
+                    <div className="field-header">
+                      <span>{isUk ? 'Окремий стиль Фону' : 'Background Style'}</span>
+                    </div>
+                    <div className="option-stack">
+                      {(
+                        [
+                          {
+                            id: 'echo_waves',
+                            en: 'Echo Waves (Ravenna)',
+                            uk: 'Ехо-хвилі (Равенна)',
+                            descEn: 'Rows ripple smoothly outward from the subject silhouette',
+                            descUk: 'Ряди плавно розходяться хвилями від контуру об’єкта',
+                          },
+                          {
+                            id: 'directional_flow',
+                            en: 'Van Gogh Flow / Custom Strokes',
+                            uk: 'Потік / Власні криві',
+                            descEn: 'Organic wave flow — or draw your own direction curves on canvas',
+                            descUk: 'Плавна хвиля або намалюй власні напрямні лінії на полотні',
+                          },
+                          {
+                            id: 'calm_grid',
+                            en: 'Calm Grid (0-nip fast)',
+                            uk: 'Спокійна сітка (0 різів)',
+                            descEn: 'Whole uncut squares in background — 3× faster DIY assembly',
+                            descUk: 'Цілі нерізані квадрати на фоні — збирається в 3 рази швидше',
+                          },
+                          {
+                            id: 'calm_brick',
+                            en: 'Calm Brick (Running bond)',
+                            uk: 'Цеглинка (Running bond)',
+                            descEn: 'Offset whole-tile rows that frame the organic subject',
+                            descUk: 'Ціла плитка в розбіжку підкреслює плавність головного об’єкта',
+                          },
+                          {
+                            id: 'gaudi_shards',
+                            en: 'Gaudí Shards (Trencadís)',
+                            uk: 'Уламки Гауді (Тренкадіс)',
+                            descEn: 'Bold irregular polygons with safe blunt angles',
+                            descUk: 'Крупні виразні багатокутники без гострих кутів',
+                          },
+                          {
+                            id: 'cutout_none',
+                            en: 'No Background (Silhouette)',
+                            uk: 'Силует без фону',
+                            descEn: 'Lay ONLY the subject on painted wood/MDF — ideal 1st project!',
+                            descUk: 'Викладай ЛИШЕ об’єкт на фанері — ідеально для першої роботи!',
+                          },
+                        ] as {
+                          id: BackgroundStyle;
+                          en: string;
+                          uk: string;
+                          descEn: string;
+                          descUk: string;
+                        }[]
+                      ).map((bg) => (
+                        <button
+                          key={bg.id}
+                          id={`btn-bg-${bg.id}`}
+                          type="button"
+                          className={`option-card ${settings.backgroundStyle === bg.id ? 'active' : ''}`}
+                          onClick={() => onUpdateSettings({ backgroundStyle: bg.id })}
+                        >
+                          <div className="option-card-title">
+                            <span>{isUk ? bg.uk : bg.en}</span>
+                          </div>
+                          <span className="option-card-desc">
+                            {isUk ? bg.descUk : bg.descEn}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+
+                    {settings.backgroundStyle === 'directional_flow' && (
+                      <div style={{ marginTop: 8 }}>
+                        <div className="field-header">
+                          <label htmlFor="slider-flow-angle">
+                            {isUk ? 'Кут потоку фону' : 'Base Flow Angle'}
+                          </label>
+                          <span className="mono-val">{settings.flowDirectionDeg}°</span>
+                        </div>
+                        <input
+                          id="slider-flow-angle"
+                          type="range"
+                          min={0}
+                          max={180}
+                          step={5}
+                          value={settings.flowDirectionDeg}
+                          onChange={(e) =>
+                            onUpdateSettings({ flowDirectionDeg: Number(e.target.value) })
+                          }
+                        />
+                        <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+                          <button
+                            id="btn-tool-flow-sidebar"
+                            type="button"
+                            className={`pill-btn ${activeTool === 'flow_stroke' ? 'active' : ''}`}
+                            onClick={() =>
+                              onSelectTool(
+                                activeTool === 'flow_stroke' ? 'inspect' : 'flow_stroke'
+                              )
+                            }
+                          >
+                            <Wand2 size={11} />{' '}
+                            {isUk ? 'Малювати потік' : 'Draw Flow Lines'}
+                          </button>
+                          {flowStrokesCount > 0 && (
+                            <button
+                              type="button"
+                              className="pill-btn"
+                              onClick={onClearFlowStrokes}
+                            >
+                              <RotateCcw size={10} /> {isUk ? 'Очистити' : 'Clear'} ({flowStrokesCount})
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+
             <div className="control-section">
               <div className="section-label">
                 <span>{t.materialSection}</span>
               </div>
               <div className="option-stack">
-                {(['glass', 'smalti', 'ceramic', 'stone'] as MaterialType[]).map(
-                  (matId) => {
-                    const m = getMaterialMeta(matId, locale);
-                    return (
-                      <button
-                        key={matId}
-                        id={`btn-material-${matId}`}
-                        type="button"
-                        className={`option-card ${settings.material === matId ? 'active' : ''}`}
-                        onClick={() => onUpdateSettings({ material: matId })}
-                      >
-                        <div className="option-card-title">
-                          <span>{m.title}</span>
-                          <span className="mono-val">
-                            {m.thicknessMm} {t.mmUnit}
-                          </span>
-                        </div>
-                        <span className="option-card-desc">{m.subtitle}</span>
-                      </button>
-                    );
-                  }
-                )}
+                {(
+                  ['glass', 'stained_glass', 'smalti', 'ceramic', 'stone'] as MaterialType[]
+                ).map((matId) => {
+                  const m = getMaterialMeta(matId, locale);
+                  return (
+                    <button
+                      key={matId}
+                      id={`btn-material-${matId}`}
+                      type="button"
+                      className={`option-card ${settings.material === matId ? 'active' : ''}`}
+                      onClick={() =>
+                        onUpdateSettings({
+                          material: matId,
+                          stockShape: MATERIAL_PHYSICS[matId].defaultStock,
+                        })
+                      }
+                    >
+                      <div className="option-card-title">
+                        <span>{m.title}</span>
+                        <span className="mono-val">
+                          {m.thicknessMm} {t.mmUnit}
+                        </span>
+                      </div>
+                      <span className="option-card-desc">{m.subtitle}</span>
+                    </button>
+                  );
+                })}
               </div>
               <div className="hint-box">
                 <strong>{t.buyingHintPrefix(matMeta.title.toLowerCase())}</strong>{' '}
@@ -419,7 +788,9 @@ export default function LeftConfigSidebar({
               </div>
             </div>
 
-            <div className="control-section">
+            {settings.engineMode === 'classic_grid' && (
+              <>
+                <div className="control-section">
               <div className="section-label">
                 <span>{t.techniqueSection}</span>
               </div>
@@ -546,6 +917,8 @@ export default function LeftConfigSidebar({
                 </span>
               </div>
             </div>
+              </>
+            )}
           </>
         )}
 

@@ -1,5 +1,6 @@
 import { getContrastTextColor } from './colorScience';
 import {
+  FlowStroke,
   MosaicCell,
   MosaicResult,
   MosaicSettings,
@@ -13,6 +14,9 @@ export interface RenderOptions {
   showSectorGrid: boolean;
   showCodesOnBlueprint: boolean;
   hoveredCell: { row: number; col: number } | null;
+  hoveredPieceNumber?: number | null;
+  showMaskOverlay?: boolean;
+  flowStrokes?: FlowStroke[];
 }
 
 function cellHash(row: number, col: number, salt: number): number {
@@ -93,10 +97,30 @@ export function renderMosaicToCanvas(
 
   ctx.translate(rulerOffset, rulerOffset);
 
-  // Grout bed background
+  // Grout bed or wood backing for Cutout Silhouette mode
+  const isCutoutWood =
+    result.engineMode === 'tessacut' &&
+    settings.backgroundStyle === 'cutout_none' &&
+    options.viewMode !== 'blueprint';
   ctx.fillStyle =
-    options.viewMode === 'blueprint' ? '#DED8CC' : settings.groutHex;
+    options.viewMode === 'blueprint'
+      ? '#DED8CC'
+      : isCutoutWood
+        ? '#E3D4BC'
+        : settings.groutHex;
   ctx.fillRect(0, 0, cols * cellPitchPx, rows * cellPitchPx);
+  if (isCutoutWood) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(130, 98, 62, 0.09)';
+    ctx.lineWidth = 1.2;
+    for (let y = 6; y < rows * cellPitchPx; y += 14) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(cols * cellPitchPx, y + Math.sin(y * 0.05) * 3);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 
   const pitchMm = settings.tileSizeMm + settings.groutMm;
   const groutRatio =
@@ -120,8 +144,58 @@ export function renderMosaicToCanvas(
     const color1 = paletteMap.get(cell.colorId);
     if (!color1) continue;
 
-    // 1) Opus Palladianum broken-tile Voronoi polygon shard
-    if (settings.technique === 'palladianum' && cell.polygonGrid) {
+    // 1a) Penny Round circular tesserae
+    if (result.engineMode === 'tessacut' && cell.isCircle && cell.centerGrid) {
+      const matched = !hlId || cell.colorId === hlId;
+      const rad = Math.max(
+        2,
+        ((cell.sizeScale?.[0] ?? 0.9) * cellPitchPx) * 0.48
+      );
+      const cxP = cell.centerGrid[0] * cellPitchPx;
+      const cyP = cell.centerGrid[1] * cellPitchPx;
+      ctx.save();
+      if (!matched) ctx.globalAlpha = 0.16;
+      ctx.beginPath();
+      ctx.arc(cxP, cyP, rad, 0, Math.PI * 2);
+      ctx.fillStyle = color1.hex;
+      ctx.fill();
+      if (!isBlueprint) {
+        const grad = ctx.createRadialGradient(
+          cxP - rad * 0.3,
+          cyP - rad * 0.3,
+          rad * 0.1,
+          cxP,
+          cyP,
+          rad
+        );
+        grad.addColorStop(0, 'rgba(255,255,255,0.34)');
+        grad.addColorStop(0.7, 'rgba(255,255,255,0)');
+        grad.addColorStop(1, 'rgba(0,0,0,0.22)');
+        ctx.fillStyle = grad;
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = 'rgba(24,23,21,0.55)';
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+        if (options.showCodesOnBlueprint && rad >= 8) {
+          ctx.fillStyle = getContrastTextColor(color1.rgb);
+          ctx.font = `700 ${Math.max(6, Math.min(10, Math.floor(rad * 0.72)))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(color1.code, cxP, cyP);
+        }
+      }
+      if (hlId && matched) {
+        ctx.strokeStyle = '#FF6A3D';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      ctx.restore();
+      continue;
+    }
+
+    // 1b) TESSACUT cut polygons & Opus Palladianum broken-tile Voronoi shards
+    if ((result.engineMode === 'tessacut' || settings.technique === 'palladianum') && cell.polygonGrid) {
       const matched = !hlId || cell.colorId === hlId;
       drawPolygonShard(
         ctx,
@@ -319,8 +393,94 @@ export function renderMosaicToCanvas(
     ctx.restore();
   }
 
-  // Hover cursor outline
-  if (options.hoveredCell) {
+  // Optional Subject/Background mask overlay when Mask tool is active
+  if (
+    options.showMaskOverlay &&
+    result.posterMask &&
+    result.posterW &&
+    result.posterH
+  ) {
+    const pw = result.posterW;
+    const ph = result.posterH;
+    const sx = (cols * cellPitchPx) / pw;
+    const sy = (rows * cellPitchPx) / ph;
+    ctx.save();
+    for (let py = 0; py < ph; py++) {
+      for (let px = 0; px < pw; px++) {
+        const isSub = result.posterMask[py * pw + px] === 1;
+        const drawX = settings.mirrorForIndirect ? pw - 1 - px : px;
+        ctx.fillStyle = isSub
+          ? 'rgba(229, 93, 42, 0.24)'
+          : 'rgba(30, 58, 95, 0.22)';
+        ctx.fillRect(drawX * sx, py * sy, sx + 0.5, sy + 0.5);
+      }
+    }
+    ctx.restore();
+  }
+
+  // Optional user-drawn Flow Strokes overlay for directional_flow background
+  if (
+    options.flowStrokes &&
+    options.flowStrokes.length > 0 &&
+    result.engineMode === 'tessacut' &&
+    settings.backgroundStyle === 'directional_flow'
+  ) {
+    const totalW = cols * cellPitchPx;
+    const totalH = rows * cellPitchPx;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(232, 93, 42, 0.85)';
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([7, 5]);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const stroke of options.flowStrokes) {
+      if (stroke.points.length < 2) continue;
+      ctx.beginPath();
+      const mapX = (nx: number) =>
+        (settings.mirrorForIndirect ? 1 - nx : nx) * totalW;
+      ctx.moveTo(mapX(stroke.points[0][0]), stroke.points[0][1] * totalH);
+      for (let k = 1; k < stroke.points.length; k++) {
+        ctx.lineTo(mapX(stroke.points[k][0]), stroke.points[k][1] * totalH);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Hover cursor outline (TESSACUT piece or classic grid cell)
+  if (result.engineMode === 'tessacut' && options.hoveredPieceNumber) {
+    const hCell = cells.find((c) => c.pieceNumber === options.hoveredPieceNumber);
+    if (hCell) {
+      ctx.save();
+      ctx.strokeStyle = '#E85D2A';
+      ctx.lineWidth = 2.5;
+      if (hCell.isCircle && hCell.centerGrid) {
+        const rad = Math.max(
+          2,
+          ((hCell.sizeScale?.[0] ?? 0.9) * cellPitchPx) * 0.48
+        );
+        ctx.beginPath();
+        ctx.arc(
+          hCell.centerGrid[0] * cellPitchPx,
+          hCell.centerGrid[1] * cellPitchPx,
+          rad + 1,
+          0,
+          Math.PI * 2
+        );
+        ctx.stroke();
+      } else if (hCell.polygonGrid && hCell.polygonGrid.length >= 3) {
+        const poly = hCell.polygonGrid;
+        ctx.beginPath();
+        ctx.moveTo(poly[0][0] * cellPitchPx, poly[0][1] * cellPitchPx);
+        for (let k = 1; k < poly.length; k++) {
+          ctx.lineTo(poly[k][0] * cellPitchPx, poly[k][1] * cellPitchPx);
+        }
+        ctx.closePath();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  } else if (options.hoveredCell) {
     const { row, col } = options.hoveredCell;
     if (row >= 0 && row < rows && col >= 0 && col < cols) {
       const hCell = cells[row * cols + col];

@@ -12,6 +12,7 @@ import type {
   WorkerComputeResponse,
 } from './mosaicWorker';
 import {
+  FlowStroke,
   ImageAdjustments,
   Locale,
   MosaicCell,
@@ -31,6 +32,8 @@ interface ComputeInputs {
   disabledColorIds: Set<string>;
   customColors: PaletteColor[];
   overrides: Map<string, Partial<MosaicCell>>;
+  flowStrokes: FlowStroke[];
+  maskTogglePoints: { xNorm: number; yNorm: number; forceSubject: boolean }[];
   locale: Locale;
 }
 
@@ -41,6 +44,8 @@ export function useMosaicCompute({
   disabledColorIds,
   customColors,
   overrides,
+  flowStrokes,
+  maskTogglePoints,
   locale,
 }: ComputeInputs): {
   mosaicResult: MosaicResult | null;
@@ -121,6 +126,8 @@ export function useMosaicCompute({
       disabledColorIds: Array.from(disabledColorIds),
       customColors,
       overridesEntries: Array.from(overrides.entries()),
+      flowStrokes,
+      maskTogglePoints,
       locale,
     };
 
@@ -167,7 +174,11 @@ export function useMosaicCompute({
         activePalette,
         req.settings,
         new Map(req.overridesEntries),
-        req.locale
+        req.locale,
+        {
+          flowStrokes: req.flowStrokes,
+          maskTogglePoints: req.maskTogglePoints,
+        }
       );
       setState({
         mosaicResult: result,
@@ -184,6 +195,8 @@ export function useMosaicCompute({
     disabledColorIds,
     customColors,
     overrides,
+    flowStrokes,
+    maskTogglePoints,
     locale,
   ]);
 

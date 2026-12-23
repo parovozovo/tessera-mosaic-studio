@@ -3,6 +3,7 @@ import {
   labDistanceSq,
   rgbToLab,
 } from './colorScience';
+import { TessacutFlowOptions, buildTessacutMosaic } from './flowEngine';
 import { MATERIAL_META } from './palettes';
 import {
   ColorUsageItem,
@@ -74,8 +75,22 @@ export function buildMosaic(
   palette: PaletteColor[],
   settings: MosaicSettings,
   manualOverrides?: Map<string, Partial<MosaicCell>>,
-  locale: Locale = 'en'
+  locale: Locale = 'en',
+  flowOptions?: TessacutFlowOptions
 ): MosaicResult {
+  if (settings.engineMode === 'tessacut') {
+    return buildTessacutMosaic(
+      processedRgba,
+      imgWidth,
+      imgHeight,
+      palette,
+      settings,
+      manualOverrides ?? new Map(),
+      locale,
+      flowOptions
+    );
+  }
+
   const enabledPalette = palette.filter((c) => c.enabled);
   const workingPalette =
     enabledPalette.length > 0 ? enabledPalette : palette.slice(0, 1);
@@ -616,6 +631,7 @@ export function buildMosaic(
   );
 
   return {
+    engineMode: 'classic_grid',
     cols,
     rows,
     cells,

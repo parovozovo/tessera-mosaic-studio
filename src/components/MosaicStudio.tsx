@@ -61,6 +61,7 @@ import { renderMosaicToCanvas } from '@/lib/renderer';
 import {
   BudgetSettings,
   EditorTool,
+  FlowStroke,
   ImageAdjustments,
   Locale,
   MosaicCell,
@@ -71,23 +72,33 @@ import {
 import { useMosaicCompute } from '@/lib/useMosaicCompute';
 import DistanceSimulator from './DistanceSimulator';
 import LeftConfigSidebar from './LeftConfigSidebar';
+import { NipInspectorCard } from './NipInspectorCard';
 import RightBomSidebar from './RightBomSidebar';
 
 const DEFAULT_ADJUSTMENTS: ImageAdjustments = {
   brightness: 0,
   contrast: 6,
-  saturation: 8,
+  saturation: 10,
   warmth: 0,
   smoothing: 1,
   crop: { x: 0, y: 0, w: 1, h: 1 },
 };
 
 const DEFAULT_SETTINGS: MosaicSettings = {
+  engineMode: 'tessacut',
   material: 'glass',
+  stockShape: 'square_tile',
+  cutSkill: 'craft',
+  subjectFlow: 'contour_andamento',
+  backgroundStyle: 'echo_waves',
+  posterZones: 9,
+  maskSensitivity: 26,
+  flowDirectionDeg: 25,
+  invertMask: false,
   technique: 'tessellatum_split',
-  panelWidthCm: 60,
-  tileSizeMm: 15,
-  groutMm: 1.5,
+  panelWidthCm: 35,
+  tileSizeMm: 20,
+  groutMm: 2.0,
   groutHex: '#3B3B3D',
   paletteMode: 'catalog',
   adaptiveColorCount: 16,
@@ -97,14 +108,14 @@ const DEFAULT_SETTINGS: MosaicSettings = {
   splitSensitivity: 38,
   quarterDetailLevel: 1,
   mirrorForIndirect: false,
-  reservePercent: 10,
+  reservePercent: 15,
   packSizeTiles: 100,
   sectorSizeTiles: 15,
 };
 
 const DEFAULT_BUDGET: BudgetSettings = {
   currency: 'EUR',
-  ...getReferenceBudgetDefaults('glass', 100, 15, 'EUR'),
+  ...getReferenceBudgetDefaults('glass', 100, 20, 'EUR'),
   customPriceLocked: false,
 };
 
@@ -163,6 +174,16 @@ export default function MosaicStudio() {
     col: number;
   } | null>(null);
 
+  // TESSACUT v2 interactive flow strokes, subject/background mask overrides & Nip Inspector hover
+  const [flowStrokes, setFlowStrokes] = useState<FlowStroke[]>([]);
+  const [maskTogglePoints, setMaskTogglePoints] = useState<
+    { xNorm: number; yNorm: number; forceSubject: boolean }[]
+  >([]);
+  const [hoveredPieceNumber, setHoveredPieceNumber] = useState<number | null>(
+    null
+  );
+  const activeFlowDraftRef = useRef<FlowStroke | null>(null);
+
   // Undo / Redo stack for manual cell edits
   const [overridesHistory, setOverridesHistory] = useState<OverrideMap[]>([
     new Map(),
@@ -212,6 +233,12 @@ export default function MosaicStudio() {
         if (Array.isArray(meta.completedColors)) {
           setCompletedColors(new Set(meta.completedColors));
         }
+        if (Array.isArray(meta.flowStrokes)) {
+          setFlowStrokes(meta.flowStrokes);
+        }
+        if (Array.isArray(meta.maskTogglePoints)) {
+          setMaskTogglePoints(meta.maskTogglePoints);
+        }
       } else if (savedLoc) {
         setLocale(savedLoc);
       }
@@ -248,6 +275,8 @@ export default function MosaicStudio() {
           customColorsByScope,
           overrides: Array.from(currentOverrides.entries()),
           completedColors: Array.from(completedColors),
+          flowStrokes,
+          maskTogglePoints,
         },
         imageSrc
       ).then(() => {
@@ -268,6 +297,8 @@ export default function MosaicStudio() {
     customColorsByScope,
     currentOverrides,
     completedColors,
+    flowStrokes,
+    maskTogglePoints,
   ]);
 
   // Spacebar listener for Figma-style Space+Drag canvas panning
@@ -455,7 +486,7 @@ export default function MosaicStudio() {
     [customColorsByScope, paletteScope]
   );
 
-  // Offload bilateral filtering + CIELAB K-Means++ + Voronoi/contour engine to background Web Worker
+  // Offload bilateral filtering + posterizer + andamento flow engine to background Web Worker
   const { mosaicResult, activePalette, isComputing } = useMosaicCompute({
     croppedBuffer,
     adjustments,
@@ -463,6 +494,8 @@ export default function MosaicStudio() {
     disabledColorIds,
     customColors: currentCustomColors,
     overrides: currentOverrides,
+    flowStrokes,
+    maskTogglePoints,
     locale,
   });
 
@@ -539,6 +572,9 @@ export default function MosaicStudio() {
       showSectorGrid,
       showCodesOnBlueprint,
       hoveredCell,
+      hoveredPieceNumber,
+      showMaskOverlay: editorTool === 'mask_toggle',
+      flowStrokes,
     });
   }, [
     mosaicResult,
@@ -549,6 +585,9 @@ export default function MosaicStudio() {
     showSectorGrid,
     showCodesOnBlueprint,
     hoveredCell,
+    hoveredPieceNumber,
+    editorTool,
+    flowStrokes,
   ]);
 
   const handleApplyAspectCrop = useCallback(
@@ -666,6 +705,52 @@ export default function MosaicStudio() {
       setHistoryIndex((idx) => Math.min(39, idx + 1));
     },
     [historyIndex]
+  );
+
+  const getGridPointFromPointer = useCallback(
+    (clientX: number, clientY: number): { gx: number; gy: number; xNorm: number; yNorm: number } | null => {
+      if (!mosaicResult || !mainCanvasRef.current) return null;
+      const rect = mainCanvasRef.current.getBoundingClientRect();
+      const scaleX = mainCanvasRef.current.width / rect.width;
+      const scaleY = mainCanvasRef.current.height / rect.height;
+      const rulerOffset = viewMode === 'blueprint' ? 24 : 0;
+      const x = (clientX - rect.left) * scaleX - rulerOffset;
+      const y = (clientY - rect.top) * scaleY - rulerOffset;
+      const gx = x / zoomPitchPx;
+      const gy = y / zoomPitchPx;
+      if (gx < 0 || gy < 0 || gx >= mosaicResult.cols || gy >= mosaicResult.rows) {
+        return null;
+      }
+      const rawXNorm = gx / mosaicResult.cols;
+      return {
+        gx,
+        gy,
+        xNorm: settings.mirrorForIndirect ? 1 - rawXNorm : rawXNorm,
+        yNorm: gy / mosaicResult.rows,
+      };
+    },
+    [mosaicResult, viewMode, zoomPitchPx, settings.mirrorForIndirect]
+  );
+
+  const findTessacutPieceAtGrid = useCallback(
+    (gx: number, gy: number): MosaicCell | null => {
+      if (!mosaicResult || mosaicResult.engineMode !== 'tessacut') return null;
+      let best: MosaicCell | null = null;
+      let bestDistSq = 1.6 * 1.6;
+      for (let i = 0; i < mosaicResult.cells.length; i++) {
+        const cell = mosaicResult.cells[i];
+        if (!cell.centerGrid) continue;
+        const dx = cell.centerGrid[0] - gx;
+        const dy = cell.centerGrid[1] - gy;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < bestDistSq) {
+          bestDistSq = d2;
+          best = cell;
+        }
+      }
+      return best;
+    },
+    [mosaicResult]
   );
 
   // Accurate cell / Voronoi shard / contour-chain hit-testing for mouse & touch pointer events
@@ -1054,8 +1139,10 @@ export default function MosaicStudio() {
             <span />
           </div>
           <div className="brand-title-wrap">
-            <h1>TESSERA</h1>
-            <span className="brand-subtitle">{copy.header.brandSubtitle}</span>
+            <h1>TESSACUT</h1>
+            <span className="brand-subtitle">
+              {locale === 'uk' ? 'Мозаїка за номерами під різ' : 'Cut-by-Numbers Mosaic Studio'}
+            </span>
           </div>
           {(isComputing || draftSavedTick > 0) && (
             <span className="draft-pill">
@@ -1327,6 +1414,12 @@ export default function MosaicStudio() {
           analysis={mosaicResult?.analysis ?? null}
           onOpenDistanceSimulator={() => setViewMode('distance')}
           onRunAiStylizePreset={handleRunAiStylizePreset}
+          activeTool={editorTool}
+          onSelectTool={setEditorTool}
+          flowStrokesCount={flowStrokes.length}
+          onClearFlowStrokes={() => setFlowStrokes([])}
+          maskToggleCount={maskTogglePoints.length}
+          onResetMaskToggles={() => setMaskTogglePoints([])}
         />
 
         {/* Center Workbench */}
@@ -1613,12 +1706,84 @@ export default function MosaicStudio() {
                     if (editorTool !== 'inspect') {
                       e.currentTarget.setPointerCapture(e.pointerId);
                     }
+                    if (mosaicResult?.engineMode === 'tessacut') {
+                      const gp = getGridPointFromPointer(e.clientX, e.clientY);
+                      if (!gp) return;
+
+                      if (editorTool === 'mask_toggle' && mosaicResult.posterMask && mosaicResult.posterW && mosaicResult.posterH) {
+                        const px = Math.min(mosaicResult.posterW - 1, Math.max(0, Math.floor(gp.xNorm * mosaicResult.posterW)));
+                        const py = Math.min(mosaicResult.posterH - 1, Math.max(0, Math.floor(gp.yNorm * mosaicResult.posterH)));
+                        const currentlySub = mosaicResult.posterMask[py * mosaicResult.posterW + px] === 1;
+                        setMaskTogglePoints((prev) => [
+                          ...prev,
+                          { xNorm: gp.xNorm, yNorm: gp.yNorm, forceSubject: !currentlySub },
+                        ]);
+                        return;
+                      }
+
+                      if (editorTool === 'flow_stroke') {
+                        isPaintingRef.current = true;
+                        const newStroke: FlowStroke = {
+                          id: `stroke-${Date.now()}`,
+                          points: [[gp.xNorm, gp.yNorm]],
+                        };
+                        activeFlowDraftRef.current = newStroke;
+                        return;
+                      }
+
+                      const hitPiece = findTessacutPieceAtGrid(gp.gx, gp.gy);
+                      if (hitPiece && hitPiece.pieceNumber) {
+                        setHoveredPieceNumber(hitPiece.pieceNumber);
+                        if (editorTool === 'eyedropper') {
+                          setSelectedPaintColorId(hitPiece.colorId);
+                          setEditorTool('brush');
+                        } else if (editorTool === 'brush' && activePaintColorId) {
+                          isPaintingRef.current = true;
+                          pushOverrideChange((map) => {
+                            map.set(`p-${hitPiece.pieceNumber}`, {
+                              colorId: activePaintColorId,
+                            });
+                          });
+                        } else if (editorTool === 'restore') {
+                          pushOverrideChange((map) => {
+                            map.delete(`p-${hitPiece.pieceNumber}`);
+                          });
+                        }
+                      }
+                      return;
+                    }
+
                     isPaintingRef.current = true;
                     const pt = getCellCoordsFromPointer(e.clientX, e.clientY);
                     if (pt) applyToolAtCell(pt.row, pt.col, false);
                   }}
                   onPointerMove={(e) => {
                     if (isPanning || spacePressed) return;
+                    if (mosaicResult?.engineMode === 'tessacut') {
+                      const gp = getGridPointFromPointer(e.clientX, e.clientY);
+                      if (!gp) {
+                        setHoveredPieceNumber(null);
+                        return;
+                      }
+                      if (isPaintingRef.current && editorTool === 'flow_stroke' && activeFlowDraftRef.current) {
+                        const pts = activeFlowDraftRef.current.points;
+                        const last = pts[pts.length - 1];
+                        if (Math.hypot(gp.xNorm - last[0], gp.yNorm - last[1]) >= 0.025) {
+                          pts.push([gp.xNorm, gp.yNorm]);
+                        }
+                        return;
+                      }
+                      const hitPiece = findTessacutPieceAtGrid(gp.gx, gp.gy);
+                      setHoveredPieceNumber(hitPiece?.pieceNumber ?? null);
+                      if (isPaintingRef.current && editorTool === 'brush' && activePaintColorId && hitPiece?.pieceNumber) {
+                        pushOverrideChange((map) => {
+                          map.set(`p-${hitPiece.pieceNumber}`, {
+                            colorId: activePaintColorId,
+                          });
+                        });
+                      }
+                      return;
+                    }
                     const pt = getCellCoordsFromPointer(e.clientX, e.clientY);
                     setHoveredCell(pt);
                     if (isPaintingRef.current && pt) {
@@ -1629,11 +1794,20 @@ export default function MosaicStudio() {
                     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
                       e.currentTarget.releasePointerCapture(e.pointerId);
                     }
+                    if (activeFlowDraftRef.current) {
+                      const finished = activeFlowDraftRef.current;
+                      activeFlowDraftRef.current = null;
+                      if (finished.points.length >= 2) {
+                        setFlowStrokes((prev) => [...prev.slice(-7), finished]);
+                      }
+                    }
                     isPaintingRef.current = false;
                   }}
                   onPointerLeave={() => {
                     isPaintingRef.current = false;
+                    activeFlowDraftRef.current = null;
                     setHoveredCell(null);
+                    setHoveredPieceNumber(null);
                   }}
                 />
 
@@ -1657,6 +1831,25 @@ export default function MosaicStudio() {
                   </div>
                 )}
               </div>
+
+              {mosaicResult?.engineMode === 'tessacut' &&
+                hoveredPieceNumber !== null &&
+                (() => {
+                  const pCell = mosaicResult.cells.find(
+                    (c) => c.pieceNumber === hoveredPieceNumber
+                  );
+                  const pColor = pCell
+                    ? activePalette.find((c) => c.id === pCell.colorId)
+                    : undefined;
+                  return pCell && pColor ? (
+                    <NipInspectorCard
+                      cell={pCell}
+                      color={pColor}
+                      tileSizeMm={settings.tileSizeMm}
+                      locale={locale}
+                    />
+                  ) : null;
+                })()}
 
               {viewMode === 'compare' && (
                 <div className="compare-slider-bar">

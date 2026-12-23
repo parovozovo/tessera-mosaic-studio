@@ -54,6 +54,7 @@ export default function RightBomSidebar({
   onOpen1to1Print,
   onOpenPrintGuide,
 }: RightBomSidebarProps) {
+  const isUk = locale === 'uk';
   const copy = getCopy(locale);
   const t = copy.bom;
   const pcsUnit = copy.left.pcsUnit;
@@ -110,6 +111,17 @@ export default function RightBomSidebar({
             </strong>
           </div>
         </div>
+
+        {result?.engineMode === 'tessacut' && (
+          <div className="tessacut-nip-summary">
+            <Scissors size={12} />
+            <span>
+              {isUk
+                ? `${result.cells.length} деталей (${result.subjectPiecesCount ?? 0} об'єкт + ${result.backgroundPiecesCount ?? 0} фон) · ${result.totalCutsCount ?? 0} різів`
+                : `${result.cells.length} pieces (${result.subjectPiecesCount ?? 0} subj + ${result.backgroundPiecesCount ?? 0} bg) · ${result.totalCutsCount ?? 0} nips`}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* EU / Germany Online DIY Budget Estimator */}
@@ -307,14 +319,29 @@ export default function RightBomSidebar({
                   {getColorName(item.color, locale)}
                 </div>
                 <div className="bom-info-sub">
-                  {item.wholeTiles} {t.wholeShort}
-                  {item.halfTriangles > 0
-                    ? ` + ${item.halfTriangles}×${t.halfShort}`
-                    : ''}
-                  {item.quarterTiles > 0
-                    ? ` + ${item.quarterTiles}×${t.quarterShort}`
-                    : ''}{' '}
-                  • {item.percentage}%
+                  {result?.engineMode === 'tessacut' && item.cutBreakdown ? (
+                    <>
+                      {item.cutBreakdown.whole} {isUk ? 'ціл.' : 'whole'}
+                      {item.cutBreakdown.singleCut > 0
+                        ? ` · ${item.cutBreakdown.singleCut}×1-${isUk ? 'різ' : 'nip'}`
+                        : ''}
+                      {item.cutBreakdown.multiCut > 0
+                        ? ` · ${item.cutBreakdown.multiCut}×2+${isUk ? 'різ' : 'nip'}`
+                        : ''}{' '}
+                      • {item.areaCm2} cm² (~{item.weightGrams} {gUnit})
+                    </>
+                  ) : (
+                    <>
+                      {item.wholeTiles} {t.wholeShort}
+                      {item.halfTriangles > 0
+                        ? ` + ${item.halfTriangles}×${t.halfShort}`
+                        : ''}
+                      {item.quarterTiles > 0
+                        ? ` + ${item.quarterTiles}×${t.quarterShort}`
+                        : ''}{' '}
+                      • {item.percentage}%
+                    </>
+                  )}
                 </div>
               </div>
 

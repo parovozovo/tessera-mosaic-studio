@@ -57,8 +57,30 @@ function buildTesseraSvgElementsMm(
     const c1 = paletteMap.get(cell.colorId);
     if (!c1) continue;
 
-    // 1) Opus Palladianum broken-tile Voronoi polygon shard
-    if (settings.technique === 'palladianum' && cell.polygonGrid) {
+    // 1a) TESSACUT Penny Round circles
+    if (settings.engineMode === 'tessacut' && cell.isCircle && cell.centerGrid) {
+      const cxM = (cell.centerGrid[0] * pitchMm).toFixed(2);
+      const cyM = (cell.centerGrid[1] * pitchMm).toFixed(2);
+      const rM = Math.max(
+        1,
+        ((cell.sizeScale?.[0] ?? 0.9) * pitchMm) * 0.48
+      ).toFixed(2);
+      parts.push(
+        `    <circle cx="${cxM}" cy="${cyM}" r="${rM}" ${fillStyleAttr(c1)} data-code="${c1.code}" />`
+      );
+      if (for1to1PrintTemplate) {
+        parts.push(
+          `    <text x="${cxM}" y="${cyM}" font-size="${codeFontMm}" class="code-lbl">${c1.code}</text>`
+        );
+      }
+      continue;
+    }
+
+    // 1b) TESSACUT cut polygons & Opus Palladianum broken-tile Voronoi polygon shard
+    if (
+      (settings.engineMode === 'tessacut' || settings.technique === 'palladianum') &&
+      cell.polygonGrid
+    ) {
       const ptsStr = cell.polygonGrid
         .map(
           ([gx, gy]) =>
@@ -258,7 +280,7 @@ export function exportMosaicSvg(
   parts.push(
     `<?xml version="1.0" encoding="UTF-8"?>`,
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${widthMm} ${heightMm}" width="${analysis.actualWidthCm}cm" height="${analysis.actualHeightCm}cm">`,
-    `  <title>TESSERA Mosaic ${analysis.actualWidthCm}x${analysis.actualHeightCm} cm${settings.mirrorForIndirect ? ' (MIRRORED for Indirect Reverse Mount)' : ''}</title>`,
+    `  <title>TESSACUT Mosaic ${analysis.actualWidthCm}x${analysis.actualHeightCm} cm${settings.mirrorForIndirect ? ' (MIRRORED for Indirect Reverse Mount)' : ''}</title>`,
     `  <rect width="${widthMm}" height="${heightMm}" fill="${settings.groutHex}" />`,
     `  <g id="tesserae">`
   );
@@ -461,7 +483,7 @@ export function openActualSize1to1TiledPrint(
         <section class="a4-sheet">
           <header class="sheet-hdr">
             <div>
-              <strong>TESSERA 1:1 • ${isUk ? 'Аркуш' : 'Sheet'} ${sheetId}</strong>
+              <strong>TESSACUT 1:1 • ${isUk ? 'Аркуш' : 'Sheet'} ${sheetId}</strong>
               <span>(${pageNum}/${totalPages}) • ${analysis.actualWidthCm}×${analysis.actualHeightCm} cm • ${isUk ? 'Плитка' : 'Tile'} ${settings.tileSizeMm} mm${
                 settings.mirrorForIndirect
                   ? isUk
@@ -826,7 +848,7 @@ export function openPrintableAssemblyGuide(
 </head>
 <body>
   <div class="toolbar">
-    <div><strong>TESSERA • ${
+    <div><strong>TESSACUT • ${
       isUk
         ? `Робоча документація для збірки вдома`
         : `Home Assembly Workshop Guide`

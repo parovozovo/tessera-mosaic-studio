@@ -15,9 +15,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'TESSERA — Classical Mosaic Studio | Blueprints, Scale Advisor & Material BOM',
+  title: 'TESSACUT — Cut-by-Numbers Mosaic Studio | Andamento, Real Tile Cuts & 1:1 Templates',
   description:
-    'Interactive classical mosaic generator and editor for glass, smalti, ceramic, and natural stone. Photo prep, optimal viewing distance simulator, manual cell editor, shopping BOM, and printable A4 assembly blueprints.',
+    'Turn any photo into a real hand-cut mosaic. Automatic posterization, Subject/Background andamento flow engine, physical cutting physics for glass, stained glass, smalti, ceramic & stone, bin-packed BOM, and 1:1 printable A4 templates.',
 };
 
 export default function RootLayout({

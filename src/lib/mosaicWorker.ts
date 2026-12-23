@@ -5,6 +5,7 @@ import {
 import { MATERIAL_CATALOGS } from './palettes';
 import { buildMosaic } from './mosaicEngine';
 import {
+  FlowStroke,
   ImageAdjustments,
   Locale,
   MosaicCell,
@@ -23,6 +24,8 @@ export interface WorkerComputeRequest {
   disabledColorIds: string[];
   customColors: PaletteColor[];
   overridesEntries: [string, Partial<MosaicCell>][];
+  flowStrokes?: FlowStroke[];
+  maskTogglePoints?: { xNorm: number; yNorm: number; forceSubject: boolean }[];
   locale: Locale;
 }
 
@@ -68,7 +71,11 @@ self.onmessage = (event: MessageEvent<WorkerComputeRequest>) => {
     activePalette,
     req.settings,
     overridesMap,
-    req.locale
+    req.locale,
+    {
+      flowStrokes: req.flowStrokes,
+      maskTogglePoints: req.maskTogglePoints,
+    }
   );
 
   const resp: WorkerComputeResponse = {

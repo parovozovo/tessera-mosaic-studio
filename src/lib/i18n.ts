@@ -207,7 +207,7 @@ export interface Copy {
 const EN_COPY: Copy = {
   meta: {
     pageTitle:
-      'TESSERA — Classical Mosaic Studio | Blueprints, 1:1 Templates & Material BOM',
+      'TESSACUT — Classical Mosaic Studio | Blueprints, 1:1 Templates & Material BOM',
   },
   header: {
     brandSubtitle: 'Classical Mosaic Studio',
@@ -503,7 +503,7 @@ const EN_COPY: Copy = {
 const UK_COPY: Copy = {
   meta: {
     pageTitle:
-      'TESSERA — Майстерня класичної мозаїки | Схеми, Шаблони 1:1 та Бюджет',
+      'TESSACUT — Майстерня класичної мозаїки | Схеми, Шаблони 1:1 та Бюджет',
   },
   header: {
     brandSubtitle: 'Майстерня класичної мозаїки',

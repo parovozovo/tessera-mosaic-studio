@@ -142,8 +142,35 @@ const STONE_SWATCHES: RawSwatch[] = [
   { code: 'M18', name: 'Nero Marquina', nameUk: 'Неро Маркіна', hex: '#1F1F1E' },
 ];
 
+// 5. Stained Glass / Softglas (Tiffany sheets & cut-friendly opalescent glass)
+const STAINED_GLASS_SWATCHES: RawSwatch[] = [
+  { code: 'T01', name: 'Opal Snow', nameUk: 'Опал сніжний', hex: '#F7F5EE' },
+  { code: 'T02', name: 'Warm Cream Opal', nameUk: 'Кремовий опал', hex: '#EDE0C9' },
+  { code: 'T03', name: 'Silver Cathedral', nameUk: 'Срібний вітраж', hex: '#B9C0C7' },
+  { code: 'T04', name: 'Smoky Pewter', nameUk: 'Димчастий графіт', hex: '#545B63' },
+  { code: 'T05', name: 'Obsidian Black', nameUk: 'Обсидіан чорний', hex: '#1B1C1F' },
+  { code: 'T06', name: 'Sunlight Canary', nameUk: 'Сонячний канарковий', hex: '#FCE04B' },
+  { code: 'T07', name: 'Honey Amber', nameUk: 'Медовий бурштин', hex: '#ECA824' },
+  { code: 'T08', name: 'Flame Orange', nameUk: 'Вогняний помаранч', hex: '#E86220' },
+  { code: 'T09', name: 'Scarlet Ruby', nameUk: 'Червоний рубін', hex: '#C62828' },
+  { code: 'T10', name: 'Cranberry Wine', nameUk: 'Журавлиний бордо', hex: '#7A1A2B' },
+  { code: 'T11', name: 'Blossom Pink', nameUk: 'Рожевий цвіт', hex: '#E89EB0' },
+  { code: 'T12', name: 'Copper Caramel', nameUk: 'Мідна карамель', hex: '#B06738' },
+  { code: 'T13', name: 'Espresso Glass', nameUk: 'Еспресо темний', hex: '#4B2F22' },
+  { code: 'T14', name: 'Lime Cathedral', nameUk: 'Лайм вітражний', hex: '#A3CE46' },
+  { code: 'T15', name: 'Leaf Emerald', nameUk: 'Смарагдовий лист', hex: '#2E8B57' },
+  { code: 'T16', name: 'Forest Moss', nameUk: 'Лісовий мох', hex: '#21543A' },
+  { code: 'T17', name: 'Aqua Pool', nameUk: 'Аквамарин', hex: '#58C4C6' },
+  { code: 'T18', name: 'Deep Teal', nameUk: 'Глибока бірюза', hex: '#18757E' },
+  { code: 'T19', name: 'Cerulean Sky', nameUk: 'Небесна лазур', hex: '#5AA9E6' },
+  { code: 'T20', name: 'Cobalt Cathedral', nameUk: 'Кобальт вітражний', hex: '#1C54A8' },
+  { code: 'T21', name: 'Night Sapphire', nameUk: 'Нічний сапфір', hex: '#152B63' },
+  { code: 'T22', name: 'Iris Violet', nameUk: 'Ірис фіолетовий', hex: '#7B52AB' },
+];
+
 export const MATERIAL_CATALOGS: Record<MaterialType, PaletteColor[]> = {
   glass: hydratePalette('glass', GLASS_SWATCHES),
+  stained_glass: hydratePalette('stained_glass', STAINED_GLASS_SWATCHES),
   smalti: hydratePalette('smalti', SMALTI_SWATCHES),
   ceramic: hydratePalette('ceramic', CERAMIC_SWATCHES),
   stone: hydratePalette('stone', STONE_SWATCHES),
@@ -162,13 +189,23 @@ export interface MaterialMeta {
 const MATERIAL_META_EN: Record<MaterialType, MaterialMeta> = {
   glass: {
     id: 'glass',
-    title: 'Glass Mosaic',
-    subtitle: 'Glossy beveled tesserae (most widely stocked online)',
+    title: 'Glass Mosaic (Sinterglas)',
+    subtitle: 'Glossy 15–20 mm squares (most widely stocked online)',
     thicknessMm: 4,
     densityKgPerM2: 7.2,
     commonTileSizesMm: [10, 15, 20, 25],
     buyingHint:
-      'Sold on 30×30 cm mesh sheets or loose 100–200 g packs (~135 pcs per 100 g at 10×10 mm, ~34 pcs at 20×20 mm). Cuts cleanly with wheeled glass nippers.',
+      'Sold on 30×30 cm mesh sheets or loose 100–250 g packs (~34 pcs per 100 g at 20×20 mm). Best for 1–3 crisp wheeled-nipper cuts.',
+  },
+  stained_glass: {
+    id: 'stained_glass',
+    title: 'Stained Glass (Softglas / Tiffany)',
+    subtitle: 'Smooth 3 mm sheets & offcuts — cuts like butter into curves & petals',
+    thicknessMm: 3,
+    densityKgPerM2: 6.4,
+    commonTileSizesMm: [15, 20, 25, 30],
+    buyingHint:
+      'In DE/EU look for "Tiffany-Glas Reste" or "Softglas" (sold per kg or 20×30 cm sheets). Ideal for 3–5 cuts, sharp petals, and fluid andamento.',
   },
   smalti: {
     id: 'smalti',
@@ -205,13 +242,23 @@ const MATERIAL_META_EN: Record<MaterialType, MaterialMeta> = {
 const MATERIAL_META_UK: Record<MaterialType, MaterialMeta> = {
   glass: {
     id: 'glass',
-    title: 'Скляна мозаїка',
-    subtitle: 'Глянцева плитка з фаскою (найдоступніша онлайн)',
+    title: 'Скляна мозаїка (Sinterglas)',
+    subtitle: 'Глянцеві квадрати 15–20 мм (найдоступніші онлайн)',
     thicknessMm: 4,
     densityKgPerM2: 7.2,
     commonTileSizesMm: [10, 15, 20, 25],
     buyingHint:
-      'Продається листами 30×30 см на сітці або розсипом у пачках по 100–200 г (у 100 г плитки 10×10 мм ~135 шт., 20×20 мм ~34 шт.). Легко колеться дисковими кусачками.',
+      'Продається листами 30×30 см або розсипом по 100–250 г (~34 шт. у 100 г для 20×20 мм). Чудово тримає 1–3 прямі різи роликовими кусачками.',
+  },
+  stained_glass: {
+    id: 'stained_glass',
+    title: 'Вітражне скло (Softglas / Tiffany)',
+    subtitle: 'Гладке скло 3 мм — ріжеться як масло на пелюстки й вигини',
+    thicknessMm: 3,
+    densityKgPerM2: 6.4,
+    commonTileSizesMm: [15, 20, 25, 30],
+    buyingHint:
+      'У Німеччині шукайте "Tiffany-Glas Reste" або "Softglas" (продається на вагу або листами 20×30 см). Ідеальне для 3–5 різів і плавного andamento.',
   },
   smalti: {
     id: 'smalti',
@@ -328,6 +375,7 @@ export const CURRENCY_SYMBOLS: Record<CurrencyCode, string> = {
 // Typical German / EU online DIY mosaic shop reference prices per 100 tesserae (15mm baseline) in EUR
 const BASE_EUR_PER_100_TILES: Record<MaterialType, number> = {
   glass: 3.9,
+  stained_glass: 4.6,
   smalti: 11.5,
   ceramic: 5.8,
   stone: 7.4,
