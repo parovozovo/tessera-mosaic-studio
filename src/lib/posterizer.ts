@@ -299,16 +299,16 @@ export function posterizeAndSegment(
   const enabledPalette = palette.filter((c) => c.enabled);
   const usablePalette = enabledPalette.length > 0 ? enabledPalette : palette;
 
-  // Working resolution capped at 160 px on longest side for fast (<25ms) worker runs
-  const maxSide = 160;
+  // Working resolution capped at 128 px on longest side for ultra-fast (<25ms) live slider response
+  const maxSide = 128;
   const aspect = srcW / Math.max(1, srcH);
   const w = aspect >= 1 ? maxSide : Math.max(48, Math.round(maxSide * aspect));
   const h = aspect >= 1 ? Math.max(48, Math.round(maxSide / aspect)) : maxSide;
 
   let buf = downsampleRgba(rgba, srcW, srcH, w, h);
-  // Two strong edge-preserving bilateral passes flatten photo noise into bold stained-glass zones
-  buf = bilateralPosterPass(buf, w, h, 3, 38);
-  buf = bilateralPosterPass(buf, w, h, 2, 30);
+  // Two fast edge-preserving bilateral passes flatten photo noise into bold stained-glass zones
+  buf = bilateralPosterPass(buf, w, h, 2, 38);
+  buf = bilateralPosterPass(buf, w, h, 1, 28);
 
   const n = w * h;
   const pixelLabs: [number, number, number][] = new Array(n);
@@ -343,34 +343,48 @@ export function posterizeAndSegment(
     colorIdx[i] = keptPalette.indexOf(nearest);
   }
 
-  // Merge tiny confetti islands (< ~0.25% of image area) into their dominant neighbor
-  const minRegionPixels = Math.max(12, Math.round(n * 0.0028));
+  // Merge tiny confetti islands (< ~0.28% of image area) into their dominant neighbor in O(N)
+  const minRegionPixels = Math.max(10, Math.round(n * 0.0028));
   for (let pass = 0; pass < 2; pass++) {
     const { regionIds, regionCount, regionSizes } = labelConnectedRegions(colorIdx, w, h);
-    const replacementColor = new Int16Array(regionCount).fill(-1);
+    const neighborHists: (Map<number, number> | null)[] = new Array(regionCount).fill(null);
 
-    for (let rid = 0; rid < regionCount; rid++) {
+    // Single O(N) scan to accumulate neighbor color counts for every small region
+    for (let i = 0; i < n; i++) {
+      const rid = regionIds[i];
       if (regionSizes[rid] >= minRegionPixels) continue;
-      // Find most frequent neighbor color
-      const neighborHist = new Map<number, number>();
-      for (let i = 0; i < n; i++) {
-        if (regionIds[i] !== rid) continue;
-        const x = i % w;
-        const y = (i - x) / w;
-        const check = (ni: number) => {
-          if (regionIds[ni] !== rid) {
-            const nc = colorIdx[ni];
-            neighborHist.set(nc, (neighborHist.get(nc) ?? 0) + 1);
-          }
-        };
-        if (x > 0) check(i - 1);
-        if (x + 1 < w) check(i + 1);
-        if (y > 0) check(i - w);
-        if (y + 1 < h) check(i + w);
+      let hist = neighborHists[rid];
+      if (!hist) {
+        hist = new Map<number, number>();
+        neighborHists[rid] = hist;
       }
+      const x = i % w;
+      const y = (i - x) / w;
+      if (x > 0 && regionIds[i - 1] !== rid) {
+        const nc = colorIdx[i - 1];
+        hist.set(nc, (hist.get(nc) ?? 0) + 1);
+      }
+      if (x + 1 < w && regionIds[i + 1] !== rid) {
+        const nc = colorIdx[i + 1];
+        hist.set(nc, (hist.get(nc) ?? 0) + 1);
+      }
+      if (y > 0 && regionIds[i - w] !== rid) {
+        const nc = colorIdx[i - w];
+        hist.set(nc, (hist.get(nc) ?? 0) + 1);
+      }
+      if (y + 1 < h && regionIds[i + w] !== rid) {
+        const nc = colorIdx[i + w];
+        hist.set(nc, (hist.get(nc) ?? 0) + 1);
+      }
+    }
+
+    const replacementColor = new Int16Array(regionCount).fill(-1);
+    for (let rid = 0; rid < regionCount; rid++) {
+      const hist = neighborHists[rid];
+      if (!hist) continue;
       let bestC = -1;
       let bestCnt = -1;
-      neighborHist.forEach((cnt, c) => {
+      hist.forEach((cnt, c) => {
         if (cnt > bestCnt) {
           bestCnt = cnt;
           bestC = c;

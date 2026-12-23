@@ -618,7 +618,7 @@ function placeFlowCourses(
   };
 
   if (mode === 'contour_zones' || mode === 'echo_waves') {
-    // Group poster pixels into concentric distance bands so courses hug contours cleanly!
+    // Group poster pixels into concentric distance bands in a single O(N) pass!
     let maxDist = 0;
     const distArr = mode === 'echo_waves' ? poster.subjectSignedDist : poster.zoneBoundaryDist;
     for (let i = 0; i < distArr.length; i++) {
@@ -627,25 +627,36 @@ function placeFlowCourses(
     }
 
     const numBands = Math.min(48, Math.ceil(maxDist / bandStepPosterPx) + 1);
-    for (let band = 0; band < numBands; band++) {
-      const targetD = (band + 0.52) * bandStepPosterPx;
-      const tol = bandStepPosterPx * 0.34;
-      const stride = Math.max(1, Math.floor(bandStepPosterPx * 0.55));
+    const tol = bandStepPosterPx * 0.34;
+    const stride = Math.max(1, Math.floor(bandStepPosterPx * 0.6));
+    const buckets: number[][] = Array.from({ length: numBands }, () => []);
 
-      for (let py = 0; py < poster.height; py += stride) {
-        for (let px = 0; px < poster.width; px += stride) {
-          const idx = py * poster.width + px;
-          const isSub = poster.subjectMask[idx] === 1;
-          if (isSub !== wantSubject) continue;
-          const d = mode === 'echo_waves' ? -poster.subjectSignedDist[idx] : poster.zoneBoundaryDist[idx];
-          if (Math.abs(d - targetD) > tol) continue;
-
-          const gx = ((px + 0.5) / poster.width) * cols;
-          const gy = ((py + 0.5) / poster.height) * rows;
-          if (!occ.isPointFree(gx, gy)) continue;
-
-          marchStreamline(gx, gy, poster.colorIdx[idx], poster.regionIds[idx]);
+    for (let py = 0; py < poster.height; py += stride) {
+      for (let px = 0; px < poster.width; px += stride) {
+        const idx = py * poster.width + px;
+        const isSub = poster.subjectMask[idx] === 1;
+        if (isSub !== wantSubject) continue;
+        const d = mode === 'echo_waves' ? -poster.subjectSignedDist[idx] : poster.zoneBoundaryDist[idx];
+        if (d < 0) continue;
+        const band = Math.floor(d / bandStepPosterPx);
+        if (band < 0 || band >= numBands) continue;
+        const targetD = (band + 0.52) * bandStepPosterPx;
+        if (Math.abs(d - targetD) <= tol) {
+          buckets[band].push(idx);
         }
+      }
+    }
+
+    for (let band = 0; band < numBands; band++) {
+      const list = buckets[band];
+      for (let k = 0; k < list.length; k++) {
+        const idx = list[k];
+        const px = idx % poster.width;
+        const py = (idx - px) / poster.width;
+        const gx = ((px + 0.5) / poster.width) * cols;
+        const gy = ((py + 0.5) / poster.height) * rows;
+        if (!occ.isPointFree(gx, gy)) continue;
+        marchStreamline(gx, gy, poster.colorIdx[idx], poster.regionIds[idx]);
       }
     }
   } else {
@@ -819,20 +830,26 @@ export function buildTessacutMosaic(
   const cells: MosaicCell[] = [];
   let nextPieceNum = 1;
 
-  // Course dimensions adapted to StockShapeType
+  // Course dimensions adapted to StockShapeType & CutSkillLevel (Pro unlocks finer sculpted detail!)
   const baseMult = stockMeta.pieceSizeMultiplier;
+  const skillScale =
+    settings.cutSkill === 'pro'
+      ? 0.82
+      : settings.cutSkill === 'beginner'
+        ? 1.08
+        : 1.0;
   const subjectCourseW =
-    settings.stockShape === 'rect_strip'
+    (settings.stockShape === 'rect_strip'
       ? 0.78 * baseMult
       : settings.stockShape === 'large_ceramic'
       ? 1.15
-      : baseMult;
+      : baseMult) * skillScale;
   const subjectPieceL =
-    settings.stockShape === 'rect_strip'
+    (settings.stockShape === 'rect_strip'
       ? 1.38 * baseMult
       : settings.stockShape === 'sheet_glass'
       ? 1.32
-      : subjectCourseW * 1.04;
+      : subjectCourseW * 1.04);
 
   // 2. Layer 1: Subject Placement
   if (settings.subjectFlow === 'stained_shards') {

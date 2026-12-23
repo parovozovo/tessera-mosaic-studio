@@ -1811,6 +1811,13 @@ export default function MosaicStudio() {
                   }}
                 />
 
+                {isComputing && (
+                  <div className="canvas-computing-badge" role="status">
+                    <span className="computing-dot" />
+                    <span>{copy.header.computing}</span>
+                  </div>
+                )}
+
                 {viewMode === 'compare' && croppedBuffer && mosaicResult && (
                   <div
                     className="compare-overlay"

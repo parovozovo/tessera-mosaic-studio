@@ -67,8 +67,50 @@ export function useMosaicCompute({
   const workerRef = useRef<Worker | null>(null);
   const workerFailedRef = useRef<boolean>(false);
   const busyRef = useRef<boolean>(false);
+  const inFlightReqRef = useRef<WorkerComputeRequest | null>(null);
   const pendingReqRef = useRef<WorkerComputeRequest | null>(null);
   const seqRef = useRef<number>(0);
+
+  const runSyncCompute = (req: WorkerComputeRequest) => {
+    const processed = preprocessImageBuffer(
+      req.rawRgba,
+      req.width,
+      req.height,
+      req.adjustments
+    );
+    const baseList =
+      req.settings.paletteMode === 'adaptive'
+        ? extractAdaptivePalette(
+            processed,
+            req.width,
+            req.height,
+            req.settings.adaptiveColorCount
+          )
+        : MATERIAL_CATALOGS[req.settings.material];
+    const disabledSet = new Set(req.disabledColorIds);
+    const activePalette = [...baseList, ...req.customColors].map((c) => ({
+      ...c,
+      enabled: !disabledSet.has(c.id),
+    }));
+    const result = buildMosaic(
+      processed,
+      req.width,
+      req.height,
+      activePalette,
+      req.settings,
+      new Map(req.overridesEntries),
+      req.locale,
+      {
+        flowStrokes: req.flowStrokes,
+        maskTogglePoints: req.maskTogglePoints,
+      }
+    );
+    setState({
+      mosaicResult: result,
+      activePalette,
+      completedReqId: req.requestId,
+    });
+  };
 
   // Initialize Web Worker once on mount
   useEffect(() => {
@@ -83,6 +125,7 @@ export function useMosaicCompute({
       );
       worker.onmessage = (e: MessageEvent<WorkerComputeResponse>) => {
         const { requestId, result, activePalette } = e.data;
+        inFlightReqRef.current = null;
         setState({
           mosaicResult: result,
           activePalette,
@@ -91,6 +134,7 @@ export function useMosaicCompute({
         if (pendingReqRef.current) {
           const next = pendingReqRef.current;
           pendingReqRef.current = null;
+          inFlightReqRef.current = next;
           worker.postMessage(next);
         } else {
           busyRef.current = false;
@@ -99,12 +143,19 @@ export function useMosaicCompute({
       worker.onerror = () => {
         workerFailedRef.current = true;
         busyRef.current = false;
+        const recoverReq = pendingReqRef.current ?? inFlightReqRef.current;
+        pendingReqRef.current = null;
+        inFlightReqRef.current = null;
+        if (recoverReq) {
+          window.setTimeout(() => runSyncCompute(recoverReq), 0);
+        }
       };
       workerRef.current = worker;
       return () => {
         worker.terminate();
         workerRef.current = null;
         busyRef.current = false;
+        inFlightReqRef.current = null;
       };
     } catch {
       workerFailedRef.current = true;
@@ -139,7 +190,15 @@ export function useMosaicCompute({
         pendingReqRef.current = req;
       } else {
         busyRef.current = true;
-        worker.postMessage(req);
+        inFlightReqRef.current = req;
+        try {
+          worker.postMessage(req);
+        } catch {
+          workerFailedRef.current = true;
+          busyRef.current = false;
+          inFlightReqRef.current = null;
+          window.setTimeout(() => runSyncCompute(req), 0);
+        }
       }
       return () => window.clearTimeout(timer);
     }
@@ -147,44 +206,7 @@ export function useMosaicCompute({
     // Fallback synchronous computation scheduled cleanly via timeout callback
     const fallbackTimer = window.setTimeout(() => {
       setDispatchedReqId(reqId);
-      const processed = preprocessImageBuffer(
-        req.rawRgba,
-        req.width,
-        req.height,
-        req.adjustments
-      );
-      const baseList =
-        req.settings.paletteMode === 'adaptive'
-          ? extractAdaptivePalette(
-              processed,
-              req.width,
-              req.height,
-              req.settings.adaptiveColorCount
-            )
-          : MATERIAL_CATALOGS[req.settings.material];
-      const disabledSet = new Set(req.disabledColorIds);
-      const activePalette = [...baseList, ...req.customColors].map((c) => ({
-        ...c,
-        enabled: !disabledSet.has(c.id),
-      }));
-      const result = buildMosaic(
-        processed,
-        req.width,
-        req.height,
-        activePalette,
-        req.settings,
-        new Map(req.overridesEntries),
-        req.locale,
-        {
-          flowStrokes: req.flowStrokes,
-          maskTogglePoints: req.maskTogglePoints,
-        }
-      );
-      setState({
-        mosaicResult: result,
-        activePalette,
-        completedReqId: reqId,
-      });
+      runSyncCompute(req);
     }, 0);
 
     return () => window.clearTimeout(fallbackTimer);
